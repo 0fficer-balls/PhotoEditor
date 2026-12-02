@@ -9,6 +9,8 @@ namespace PhotoEditor.Core.Model;
 /// </remarks>
 public sealed class PixelBuffer
 {
+    private readonly Color[,] _pixels; //Пиксели
+
     /// <summary>
     /// Создаёт буфер заданного размера. Все пиксели изначально прозрачные: <c>Color(0, 0, 0, 0)</c>.
     /// </summary>
@@ -17,32 +19,50 @@ public sealed class PixelBuffer
     /// <exception cref="ArgumentOutOfRangeException">Ширина или высота меньше либо равна нулю.</exception>
     public PixelBuffer(int width, int height)
     {
-        throw new NotImplementedException();
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+
+        _pixels = new Color[width, height];
     }
 
+    private PixelBuffer(Color[,] pixels)
+    {
+        _pixels = pixels;
+    }
+
+
     /// <summary>Ширина в пикселях.</summary>
-    public int Width => throw new NotImplementedException();
+    public int Width => _pixels.GetLength(0);
 
     /// <summary>Высота в пикселях.</summary>
-    public int Height => throw new NotImplementedException();
+    public int Height => _pixels.GetLength(1);
 
     /// <summary>Возвращает цвет пикселя.</summary>
     /// <param name="x">Номер столбца, от 0 до <see cref="Width"/> − 1.</param>
     /// <param name="y">Номер строки, от 0 до <see cref="Height"/> − 1.</param>
     /// <exception cref="ArgumentOutOfRangeException">Координаты за пределами буфера.</exception>
-    public Color GetPixel(int x, int y) => throw new NotImplementedException();
+    public Color GetPixel(int x, int y)
+    {
+        EnsureInBounds(x, y);
+        return _pixels[x, y];
+    }
 
     /// <summary>Записывает цвет пикселя.</summary>
     /// <param name="x">Номер столбца, от 0 до <see cref="Width"/> − 1.</param>
     /// <param name="y">Номер строки, от 0 до <see cref="Height"/> − 1.</param>
     /// <param name="color">Новый цвет.</param>
     /// <exception cref="ArgumentOutOfRangeException">Координаты за пределами буфера.</exception>
-    public void SetPixel(int x, int y, Color color) => throw new NotImplementedException();
+    public void SetPixel(int x, int y, Color color)
+    {
+        EnsureInBounds(x, y);
+        _pixels[x, y] = color;
+    }
 
     /// <summary>
     /// Создаёт полную независимую копию: изменения в копии не затрагивают оригинал.
     /// </summary>
-    public PixelBuffer Clone() => throw new NotImplementedException();
+    public PixelBuffer Clone() => new PixelBuffer((Color[,])_pixels.Clone());
+    
 
     /// <summary>
     /// Создаёт новый буфер другого размера методом ближайшего соседа.
@@ -54,5 +74,28 @@ public sealed class PixelBuffer
     /// <param name="width">Новая ширина, больше нуля.</param>
     /// <param name="height">Новая высота, больше нуля.</param>
     /// <exception cref="ArgumentOutOfRangeException">Ширина или высота меньше либо равна нулю.</exception>
-    public PixelBuffer Resize(int width, int height) => throw new NotImplementedException();
+    public PixelBuffer Resize(int width, int height)
+    {
+        PixelBuffer buffer = new PixelBuffer(width, height);
+        for (int x = 0; x < width; x++)
+        {
+            for (int y = 0; y < height; y++)
+            {
+                int srcX = x * Width / width;
+                int srcY = y * Height / height;
+                buffer._pixels[x, y] = _pixels[srcX, srcY];
+            }
+        }
+        return buffer;
+    }
+
+
+    //Проверка на то, что заданные координаты находятся в пределах фотографии
+    private void EnsureInBounds(int x, int y)
+    {
+        if (x < 0 || x >= Width) throw new ArgumentOutOfRangeException(nameof(x), "x за пределами изображения");
+        if (y < 0 || y >= Height) throw new ArgumentOutOfRangeException(nameof(y), "y за пределами изображения");
+    }
+
+
 }
