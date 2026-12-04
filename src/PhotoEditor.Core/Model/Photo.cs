@@ -10,6 +10,9 @@ namespace PhotoEditor.Core.Model;
 /// </remarks>
 public sealed class Photo : IImage
 {
+    private string _name;
+    private PixelBuffer _pixels;
+
     /// <summary>Создаёт фото из готовых пикселей.</summary>
     /// <param name="name">Имя фото, не пустое.</param>
     /// <param name="pixels">Пиксели. Фото сохраняет их копию.</param>
@@ -17,31 +20,44 @@ public sealed class Photo : IImage
     /// <exception cref="ArgumentNullException"><paramref name="pixels"/> равен null.</exception>
     public Photo(string name, PixelBuffer pixels)
     {
-        throw new NotImplementedException();
+        ArgumentNullException.ThrowIfNull(pixels);         // null вместо буфера
+        CheckName(name);
+
+        _name = name;
+        _pixels = pixels.Clone();
     }
 
     /// <inheritdoc/>
     public string Name
     {
-        get => throw new NotImplementedException();
-        set => throw new NotImplementedException();
+        get => _name;
+        set
+        { 
+            CheckName(value);
+            _name = value; 
+        }
     }
 
     /// <inheritdoc/>
-    public int Width => throw new NotImplementedException();
+    public int Width => _pixels.Width;
 
     /// <inheritdoc/>
-    public int Height => throw new NotImplementedException();
+    public int Height => _pixels.Height;
 
     /// <inheritdoc/>
-    public PixelBuffer Render() => throw new NotImplementedException();
+    public PixelBuffer Render() => _pixels.Clone();
 
     /// <summary>
     /// Заменяет пиксели фото. Этим методом пользуется <c>PhotoEditor</c> после каждой операции.
     /// </summary>
     /// <param name="pixels">Новые пиксели. Фото сохраняет их копию.</param>
     /// <exception cref="ArgumentNullException"><paramref name="pixels"/> равен null.</exception>
-    public void ReplacePixels(PixelBuffer pixels) => throw new NotImplementedException();
+    public void ReplacePixels(PixelBuffer pixels)
+    {
+        ArgumentNullException.ThrowIfNull(pixels);
+
+        _pixels = pixels.Clone();     //новый _pixels сохраняет копию
+    }
 
     /// <summary>
     /// «Склеивает» любое изображение, например коллаж, в новое обычное фото.
@@ -49,5 +65,15 @@ public sealed class Photo : IImage
     /// <param name="image">Что отрисовать.</param>
     /// <param name="name">Имя нового фото.</param>
     /// <returns>Новое фото, не связанное с исходным изображением.</returns>
-    public static Photo Flatten(IImage image, string name) => throw new NotImplementedException();
+    /// <exception cref="ArgumentNullException"><paramref name="image"/> равен null.</exception>
+    public static Photo Flatten(IImage image, string name)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        return new Photo(name, image.Render());
+    }
+
+    private static void CheckName(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);   // пустое имя или одни пробелы
+    }
 }
