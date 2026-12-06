@@ -1,13 +1,25 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
     <ProjectReference Include="..\PhotoEditor.Core\PhotoEditor.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SixLabors.ImageSharp" Version="3.1.11" />
+    <PackageReference Include="SixLabors.ImageSharp.Drawing" Version="2.1.7" />
   </ItemGroup>
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <!--
+      ImageSharp зафиксирован на 3.1.x / Drawing 2.1.x: начиная с ImageSharp 4 и Drawing 3
+      сборка требует лицензионный ключ Six Labors. Ветка 3.1.x помечена устаревшими
+      advisory (NU1902/NU1903) — для учебного консольного проекта принимаем риск осознанно
+      и подавляем эти предупреждения только здесь.
+    -->
+    <NoWarn>$(NoWarn);NU1902;NU1903</NoWarn>
   </PropertyGroup>
 
 </Project>
