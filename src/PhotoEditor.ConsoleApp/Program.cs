@@ -27,6 +27,14 @@ commands.Add(new ExportCommand());
 commands.Add(new SaveCommand());
 commands.Add(new ExitCommand());
 // Сюда же добавляют свои команды участники 1 (list, info, collage, …) и 2 (crop, filter, undo, …)
+commands.Add(new FilterCommand());
+commands.Add(new CropCommand());
+commands.Add(new RotateCommand());
+commands.Add(new PixelCommand());
+commands.Add(new TextCommand());
+commands.Add(new UndoCommand());
+commands.Add(new RedoCommand());
+commands.Add(new HistoryCommand());
 
 var shell = new CommandShell(commands, Console.Out);
 
