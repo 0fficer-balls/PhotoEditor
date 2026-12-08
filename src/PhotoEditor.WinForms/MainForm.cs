@@ -21,7 +21,10 @@ public sealed class MainForm : Form
     // По одному редактору на фото — чтобы история undo/redo жила между операциями
     private readonly Dictionary<string, ImageEditor> _editors = new(StringComparer.OrdinalIgnoreCase);
 
-    private readonly ListBox _images = new() { Dock = DockStyle.Fill };
+    // FormattingEnabled: в списке хранятся имена, а показываются имена с пометкой «[коллаж]» (см. OnFormatImageItem)
+    private readonly ListBox _images = new() { Dock = DockStyle.Fill, FormattingEnabled = true };
+    // Панель операций редактирования: доступна только для фото, коллаж сначала склеивают
+    private readonly FlowLayoutPanel _editTools = new() { Dock = DockStyle.Fill, AutoSize = true };
     private readonly PictureBox _picture = new() { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = System.Drawing.Color.FromArgb(40, 40, 40) };
     private readonly ListBox _history = new() { Dock = DockStyle.Fill };
     private readonly ComboBox _angle = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 70 };
@@ -62,10 +65,19 @@ public sealed class MainForm : Form
         left.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-        var fileButtons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.TopDown };
+        var fileButtons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
         fileButtons.Controls.Add(MakeButton("Открыть…", OnOpen));
         fileButtons.Controls.Add(MakeButton("Экспорт…", OnExport));
         fileButtons.Controls.Add(MakeButton("Сохранить проект", OnSaveProject));
+        fileButtons.Controls.Add(MakeButton("Переименовать…", OnRename));
+        fileButtons.Controls.Add(MakeButton("Удалить", OnDelete));
+
+        fileButtons.Controls.Add(new Label { Text = "Коллаж", AutoSize = true, Margin = new Padding(4, 10, 4, 0), Font = new Font(Font, FontStyle.Bold) });
+        fileButtons.Controls.Add(MakeButton("Новый коллаж…", OnNewCollage));
+        fileButtons.Controls.Add(MakeButton("Добавить в коллаж…", OnAddToCollage));
+        fileButtons.Controls.Add(MakeButton("Убрать из коллажа…", OnRemoveFromCollage));
+        fileButtons.Controls.Add(MakeButton("Сменить макет…", OnChangeLayout));
+        fileButtons.Controls.Add(MakeButton("Склеить в фото…", OnFlatten));
 
         left.Controls.Add(_images, 0, 0);
         left.Controls.Add(fileButtons, 0, 1);
@@ -76,7 +88,7 @@ public sealed class MainForm : Form
         right.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         right.RowStyles.Add(new RowStyle(SizeType.Absolute, 110));
 
-        var toolbar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
+        FlowLayoutPanel toolbar = _editTools;
         toolbar.Controls.Add(MakeButton("Яркость…", OnBrightness));
         toolbar.Controls.Add(MakeButton("Серый", (_, _) => ApplyOperation(new GrayscaleFilter())));
         toolbar.Controls.Add(MakeButton("Инверсия", (_, _) => ApplyOperation(new InvertFilter())));
@@ -119,6 +131,7 @@ public sealed class MainForm : Form
     private void WireEvents()
     {
         _images.SelectedIndexChanged += (_, _) => UpdateState();
+        _images.Format += OnFormatImageItem;
         _undoButton.Click += (_, _) =>
         {
             ImageEditor? editor = CurrentEditor();
@@ -141,12 +154,16 @@ public sealed class MainForm : Form
 
     // ---------- Состояние окна ----------
 
-    private Photo? CurrentPhoto()
+    /// <summary>Выбранное в списке изображение: фото или коллаж.</summary>
+    private IImage? CurrentImage()
     {
         if (_images.SelectedItem is not string name)
             return null;
-        return _workspace.Find(name) as Photo;
+        return _workspace.Find(name);
     }
+
+    /// <summary>Выбранное фото; null, если ничего не выбрано или выбран коллаж.</summary>
+    private Photo? CurrentPhoto() => CurrentImage() as Photo;
 
     private ImageEditor? CurrentEditor()
     {
@@ -162,25 +179,41 @@ public sealed class MainForm : Form
         return editor;
     }
 
-    private void RefreshImages()
+    /// <summary>Заново заполнить список изображений.</summary>
+    /// <param name="select">Какое имя выбрать после обновления; null — первое в списке.</param>
+    private void RefreshImages(string? select = null)
     {
         _images.Items.Clear();
         foreach (IImage image in _workspace.Images)
             _images.Items.Add(image.Name);
 
-        if (_images.Items.Count > 0 && _images.SelectedIndex < 0)
+        IImage? wanted = select is null ? null : _workspace.Find(select);
+        if (wanted is not null)
+            _images.SelectedItem = wanted.Name;
+        else if (_images.Items.Count > 0)
             _images.SelectedIndex = 0;
+    }
+
+    // В списке лежат имена, а показываем имя с пометкой, если это коллаж
+    private void OnFormatImageItem(object? sender, ListControlConvertEventArgs e)
+    {
+        if (e.ListItem is string name && _workspace.Find(name) is Collage)
+            e.Value = $"{name}   [коллаж]";
     }
 
     /// <summary>Перерисовать картинку, историю и кнопки под текущее состояние.</summary>
     private void UpdateState()
     {
-        Photo? photo = CurrentPhoto();
+        IImage? image = CurrentImage();
+        Photo? photo = image as Photo;
         ImageEditor? editor = CurrentEditor();
 
+        // Render работает для любого IImage: коллаж собирается из своих элементов при каждом показе
         Bitmap? old = _picture.Image as Bitmap;
-        _picture.Image = photo is null ? null : BitmapConverter.ToBitmap(photo.Render());
+        _picture.Image = image is null ? null : BitmapConverter.ToBitmap(image.Render());
         old?.Dispose();
+
+        _editTools.Enabled = photo is not null;
 
         _history.Items.Clear();
         if (editor is not null)
@@ -189,9 +222,15 @@ public sealed class MainForm : Form
 
         _undoButton.Enabled = editor is { CanUndo: true };
         _redoButton.Enabled = editor is { CanRedo: true };
-        _status.Text = photo is null
-            ? "Откройте изображение кнопкой «Открыть…» слева."
-            : $"{photo.Name}: {photo.Width}×{photo.Height}";
+        _status.Text = image switch
+        {
+            null => "Откройте изображение кнопкой «Открыть…» слева.",
+            Collage collage =>
+                $"{collage.Name}: коллаж {collage.Width}×{collage.Height}, макет {collage.Layout.Id}, " +
+                $"занято {collage.Items.Count} из {collage.Layout.SlotCount}. " +
+                "Чтобы применять фильтры, склейте его в фото.",
+            _ => $"{image.Name}: {image.Width}×{image.Height}",
+        };
     }
 
     // ---------- Операции редактирования ----------
@@ -309,6 +348,240 @@ public sealed class MainForm : Form
         => MessageBox.Show("Сначала выберите фото в списке слева.", "Нет выбранного фото",
             MessageBoxButtons.OK, MessageBoxIcon.Information);
 
+    // ---------- Переименование и удаление ----------
+
+    private void OnRename(object? sender, EventArgs e)
+    {
+        IImage? image = CurrentImage();
+        if (image is null)
+        {
+            ShowInfo("Сначала выберите изображение в списке слева.");
+            return;
+        }
+
+        string oldName = image.Name;
+        string? newName = InputDialog.AskText("Переименовать", $"Новое имя для «{oldName}»:", oldName);
+        if (newName is null)
+            return;
+
+        TryRun(() =>
+        {
+            _workspace.Rename(oldName, newName);
+            // История undo/redo хранится по имени — переносим её на новое имя
+            if (_editors.Remove(oldName, out ImageEditor? editor))
+                _editors[newName] = editor;
+            RefreshImages(newName);
+            _status.Text = $"Переименовано: «{oldName}» → «{newName}».";
+        });
+    }
+
+    private void OnDelete(object? sender, EventArgs e)
+    {
+        IImage? image = CurrentImage();
+        if (image is null)
+        {
+            ShowInfo("Сначала выберите изображение в списке слева.");
+            return;
+        }
+
+        DialogResult answer = MessageBox.Show(
+            $"Убрать «{image.Name}» из проекта? Файл на диске не удаляется.",
+            "Удаление", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+        if (answer != DialogResult.Yes)
+            return;
+
+        string name = image.Name;
+        TryRun(() =>
+        {
+            _workspace.Remove(name);   // нельзя, если изображение лежит в коллаже: Workspace бросит исключение
+            _editors.Remove(name);
+            RefreshImages();
+            _status.Text = $"«{name}» удалено из проекта.";
+        });
+    }
+
+    // ---------- Коллажи ----------
+
+    private void OnNewCollage(object? sender, EventArgs e)
+    {
+        string? name = InputDialog.AskText("Новый коллаж", "Имя коллажа:", UniqueName("collage"));
+        if (name is null) return;
+        int? width = InputDialog.AskInt("Новый коллаж", "Ширина холста в пикселях:", 1, 10000, 1200);
+        if (width is null) return;
+        int? height = InputDialog.AskInt("Новый коллаж", "Высота холста в пикселях:", 1, 10000, 800);
+        if (height is null) return;
+        int? count = InputDialog.AskInt("Новый коллаж", "Сколько фото будет в коллаже:", 1, 20, 4);
+        if (count is null) return;
+
+        ICollageLayout? layout = AskLayout("Новый коллаж", count.Value, null);
+        if (layout is null) return;
+
+        TryRun(() =>
+        {
+            var collage = new Collage(name, width.Value, height.Value, layout);
+            _workspace.Add(collage);
+            RefreshImages(collage.Name);
+            _status.Text = $"Создан коллаж «{collage.Name}». Добавьте фото кнопкой «Добавить в коллаж…».";
+        });
+    }
+
+    private void OnAddToCollage(object? sender, EventArgs e)
+    {
+        Collage? collage = CurrentCollage();
+        if (collage is null) return;
+
+        if (collage.FreeSlots == 0)
+        {
+            ShowInfo($"В коллаже «{collage.Name}» все {collage.Layout.SlotCount} мест заняты. " +
+                     "Уберите что-нибудь или смените макет на больший.");
+            return;
+        }
+
+        // Сам коллаж в себя положить нельзя — его в списке и не показываем
+        List<IImage> candidates = _workspace.Images.Where(image => image != collage).ToList();
+        if (candidates.Count == 0)
+        {
+            ShowInfo("Добавлять нечего: сначала откройте фото кнопкой «Открыть…».");
+            return;
+        }
+
+        int? choice = InputDialog.AskChoice("Добавить в коллаж",
+            $"Что положить в слот {collage.Items.Count + 1} из {collage.Layout.SlotCount}:",
+            candidates.Select(Describe).ToList());
+        if (choice is null) return;
+
+        IImage chosen = candidates[choice.Value];
+        TryRun(() =>
+        {
+            collage.Add(chosen);   // проверка циклов (коллаж в самом себе) — внутри Collage.Add
+            UpdateState();
+        });
+    }
+
+    private void OnRemoveFromCollage(object? sender, EventArgs e)
+    {
+        Collage? collage = CurrentCollage();
+        if (collage is null) return;
+
+        if (collage.Items.Count == 0)
+        {
+            ShowInfo($"Коллаж «{collage.Name}» пуст.");
+            return;
+        }
+
+        var slots = collage.Items.Select((image, i) => $"слот {i + 1}: {image.Name}").ToList();
+        int? choice = InputDialog.AskChoice("Убрать из коллажа", "Какой слот освободить (следующие сдвинутся):", slots);
+        if (choice is null) return;
+
+        TryRun(() =>
+        {
+            collage.RemoveAt(choice.Value);
+            UpdateState();
+        });
+    }
+
+    private void OnChangeLayout(object? sender, EventArgs e)
+    {
+        Collage? collage = CurrentCollage();
+        if (collage is null) return;
+
+        int min = Math.Max(1, collage.Items.Count);
+        int? count = InputDialog.AskInt("Сменить макет",
+            $"Сколько мест нужно (не меньше {min} — столько уже занято):", min, 20,
+            Math.Max(min, collage.Layout.SlotCount));
+        if (count is null) return;
+
+        ICollageLayout? layout = AskLayout("Сменить макет", count.Value, collage.Layout.Id);
+        if (layout is null) return;
+
+        TryRun(() =>
+        {
+            collage.ChangeLayout(layout);
+            UpdateState();
+        });
+    }
+
+    private void OnFlatten(object? sender, EventArgs e)
+    {
+        Collage? collage = CurrentCollage();
+        if (collage is null) return;
+
+        string? name = InputDialog.AskText("Склеить в фото", "Имя нового фото:", UniqueName(collage.Name + "_photo"));
+        if (name is null) return;
+
+        TryRun(() =>
+        {
+            Photo photo = Photo.Flatten(collage, name);
+            _workspace.Add(photo);
+            RefreshImages(photo.Name);
+            _status.Text = $"Создано фото «{photo.Name}» из коллажа «{collage.Name}» — теперь его можно редактировать.";
+        });
+    }
+
+    /// <summary>Выбранный коллаж; если выбран не коллаж — подсказка и null.</summary>
+    private Collage? CurrentCollage()
+    {
+        if (CurrentImage() is Collage collage)
+            return collage;
+
+        ShowInfo("Сначала выберите коллаж в списке слева или создайте его кнопкой «Новый коллаж…».");
+        return null;
+    }
+
+    /// <summary>Предлагает выбрать один из макетов для <paramref name="count"/> фото.</summary>
+    private static ICollageLayout? AskLayout(string title, int count, string? currentId)
+    {
+        IReadOnlyList<ICollageLayout> layouts = LayoutCatalog.ForCount(count);
+        int initial = Math.Max(0, layouts.ToList().FindIndex(layout => layout.Id == currentId));
+
+        int? choice = InputDialog.AskChoice(title, $"Макет для {count} фото:",
+            layouts.Select(DescribeLayout).ToList(), initial);
+        return choice is null ? null : layouts[choice.Value];
+    }
+
+    private static string DescribeLayout(ICollageLayout layout) => layout switch
+    {
+        RowLayout => $"{layout.Id} — все в один ряд",
+        FeaturedLayout => $"{layout.Id} — одно большое слева, остальные справа",
+        GridLayout => $"{layout.Id} — сетка",
+        _ => layout.Id,
+    };
+
+    private static string Describe(IImage image) => image is Collage
+        ? $"{image.Name} (коллаж {image.Width}×{image.Height})"
+        : $"{image.Name} ({image.Width}×{image.Height})";
+
+    /// <summary>Свободное имя вида prefix, prefix2, prefix3…</summary>
+    private string UniqueName(string prefix)
+    {
+        string name = prefix;
+        for (int i = 2; _workspace.Find(name) is not null; i++)
+            name = $"{prefix}{i}";
+        return name;
+    }
+
+    /// <summary>Выполняет действие; ожидаемые ошибки модели показывает окном, а не роняет программу.</summary>
+    private void TryRun(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or KeyNotFoundException)
+        {
+            MessageBox.Show(CleanMessage(ex), "Не получилось", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    // .NET дописывает к ArgumentException « (Parameter 'имя')» — пользователю это не нужно
+    private static string CleanMessage(Exception ex) =>
+        ex is ArgumentException { ParamName: not null } argument
+            ? ex.Message.Replace($" (Parameter '{argument.ParamName}')", "")
+            : ex.Message;
+
+    private static void ShowInfo(string text)
+        => MessageBox.Show(text, "Фоторедактор", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
     // ---------- Файловые операции ----------
 
     private void OnOpen(object? sender, EventArgs e)
@@ -339,10 +612,11 @@ public sealed class MainForm : Form
 
     private void OnExport(object? sender, EventArgs e)
     {
-        Photo? photo = CurrentPhoto();
+        // Экспортировать можно и фото, и коллаж: оба умеют Render()
+        IImage? photo = CurrentImage();
         if (photo is null)
         {
-            ApplyOperationStub();
+            ShowInfo("Сначала выберите изображение в списке слева.");
             return;
         }
 
