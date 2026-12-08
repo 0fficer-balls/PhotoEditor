@@ -3,6 +3,7 @@
     <Project Path="src/PhotoEditor.ConsoleApp/PhotoEditor.ConsoleApp.csproj" />
     <Project Path="src/PhotoEditor.Core/PhotoEditor.Core.csproj" />
     <Project Path="src/PhotoEditor.Infrastructure/PhotoEditor.Infrastructure.csproj" />
+    <Project Path="src/PhotoEditor.WinForms/PhotoEditor.WinForms.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/PhotoEditor.Tests/PhotoEditor.Tests.csproj" />
