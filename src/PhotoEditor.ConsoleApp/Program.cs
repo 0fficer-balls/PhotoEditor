@@ -26,7 +26,14 @@ commands.Add(new SelectCommand());
 commands.Add(new ExportCommand());
 commands.Add(new SaveCommand());
 commands.Add(new ExitCommand());
-// Сюда же добавляют свои команды участники 1 (list, info, collage, …) и 2 (crop, filter, undo, …)
+// Команды участника 1: рабочая область и коллажи
+commands.Add(new ListCommand());
+commands.Add(new InfoCommand());
+commands.Add(new RenameCommand());
+commands.Add(new LayoutsCommand());
+commands.Add(new CollageCommand());
+commands.Add(new FlattenCommand());
+// Команды участника 2: редактирование
 commands.Add(new FilterCommand());
 commands.Add(new CropCommand());
 commands.Add(new RotateCommand());
