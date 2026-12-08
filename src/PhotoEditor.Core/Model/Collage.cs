@@ -106,7 +106,7 @@ public sealed class Collage : IImage
 
         if (layout.SlotCount < _items.Count)
             throw new ArgumentException(
-                $"В макете {layout.Id} {layout.SlotCount} мест, а в коллаже уже {_items.Count} изображений.",
+                $"Макет {layout.Id} слишком мал: мест в нём {layout.SlotCount}, а изображений в коллаже уже {_items.Count}.",
                 nameof(layout));
 
         _layout = layout;
