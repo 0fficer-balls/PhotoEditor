@@ -24,6 +24,21 @@ internal static class InputDialog
             : null;
     }
 
+    /// <summary>Выбрать один вариант из списка. Возвращает номер выбранного варианта или null.</summary>
+    public static int? AskChoice(string title, string label, IReadOnlyList<string> options, int initial = 0)
+    {
+        if (options.Count == 0)
+            return null;
+
+        using var form = MakeForm(title, out TableLayoutPanel table);
+        form.Width = 420;
+        var input = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
+        foreach (string option in options)
+            input.Items.Add(option);
+        input.SelectedIndex = Math.Clamp(initial, 0, options.Count - 1);
+        return RunDialog(form, table, label, input) == DialogResult.OK ? input.SelectedIndex : null;
+    }
+
     private static Form MakeForm(string title, out TableLayoutPanel table)
     {
         table = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(10) };
