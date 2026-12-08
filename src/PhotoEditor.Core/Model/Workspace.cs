@@ -40,7 +40,12 @@ public sealed class Workspace
     {
         IImage? image = Find(name);
         if (image == null) throw new KeyNotFoundException($"Изображения с именем {name} нет");
-        // TODO: проверить, что изображение не используется в коллаже
+        foreach (IImage other in photos)
+        {
+            if (other is Collage collage && collage.Items.Contains(image))
+                throw new InvalidOperationException(
+                    $"Нельзя удалить «{image.Name}»: оно используется в коллаже «{collage.Name}».");
+        }
         photos.Remove(image);
     }
 
