@@ -39,11 +39,60 @@ public sealed class JsonWorkspaceRepositoryTests : IDisposable
         Assert.Equal(new Color(70, 80, 90), cat.Render().GetPixel(0, 1));
     }
 
-    [Fact(Skip = "Ждём реализацию Collage и LayoutCatalog от участника 1")]
+    [Fact]
     public void SaveLoad_NestedCollage_StructureMatch()
     {
-        // Workspace с фото и вложенным коллажем после сохранения и загрузки
-        // имеет ту же структуру. Будет написан, когда появится Collage.
+        // Workspace с фото и вложенным коллажем после сохранения и загрузки имеет ту же структуру
+        var workspace = new Workspace();
+        workspace.Add(new Photo("cat", new PixelBuffer(2, 2)));
+        workspace.Add(new Photo("dog", new PixelBuffer(2, 2)));
+
+        var inner = new Collage("inner", 4, 2, new RowLayout(2));
+        inner.Add(workspace.Find("cat")!);
+        inner.Add(workspace.Find("dog")!);
+
+        var outer = new Collage("outer", 8, 4, new FeaturedLayout(1)) { Background = new Color(10, 20, 30) };
+        outer.Add(workspace.Find("cat")!);
+        outer.Add(inner);
+
+        workspace.Add(inner);
+        workspace.Add(outer);
+
+        _repository.Save(workspace, _folder);
+        Workspace loaded = _repository.Load(_folder);
+
+        Assert.Equal(4, loaded.Images.Count);
+
+        Collage loadedOuter = Assert.IsType<Collage>(loaded.Find("outer"));
+        Assert.Equal(8, loadedOuter.Width);
+        Assert.Equal(4, loadedOuter.Height);
+        Assert.Equal("featured:1", loadedOuter.Layout.Id);
+        Assert.Equal(new Color(10, 20, 30), loadedOuter.Background);
+        Assert.Equal(new[] { "cat", "inner" }, loadedOuter.Items.Select(i => i.Name).ToArray());
+
+        Collage loadedInner = Assert.IsType<Collage>(loaded.Find("inner"));
+        Assert.Equal("row:2", loadedInner.Layout.Id);
+        Assert.Equal(new[] { "cat", "dog" }, loadedInner.Items.Select(i => i.Name).ToArray());
+    }
+
+    [Fact]
+    public void Load_CollageWithMissingImage_ThrowsInvalidData()
+    {
+        // Коллаж ссылается на изображение, которого нет в проекте — понятная ошибка, а не NullReference
+        Directory.CreateDirectory(_folder);
+        File.WriteAllText(Path.Combine(_folder, "project.json"), """
+            {
+              "Photos": [],
+              "Collages": [
+                { "Name": "c", "Width": 4, "Height": 4, "LayoutId": "row:1",
+                  "Background": "#FFFFFFFF", "Slots": ["ghost"] }
+              ]
+            }
+            """);
+
+        InvalidDataException ex = Assert.Throws<InvalidDataException>(() => _repository.Load(_folder));
+
+        Assert.Contains("ghost", ex.Message);
     }
 
     [Fact]
